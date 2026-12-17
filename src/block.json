@@ -36,6 +36,7 @@
 			"enum": [ "ASC", "DESC" ]
 		}
 	},
+	"usesContext": [ "postId", "postType" ],
 	"supports": {
 		"html": false,
 		"color": {

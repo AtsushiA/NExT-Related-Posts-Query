@@ -24,7 +24,7 @@
 			"default": {}
 		}
 	},
-	"usesContext": [ "next/relatedPostIds" ],
+	"usesContext": [ "next/relatedPostIds", "next/relatedPostType" ],
 	"supports": {
 		"html": false,
 		"reusable": false,
