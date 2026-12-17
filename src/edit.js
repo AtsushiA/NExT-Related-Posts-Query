@@ -1,5 +1,6 @@
 import { __ } from '@wordpress/i18n';
 import {
+	BlockContextProvider,
 	useBlockProps,
 	useInnerBlocksProps,
 	InspectorControls,
@@ -9,8 +10,8 @@ import {
 	RangeControl,
 	SelectControl,
 	CheckboxControl,
+	Notice,
 	Placeholder,
-	Spinner,
 } from '@wordpress/components';
 import { useState, useEffect, useMemo, useRef } from '@wordpress/element';
 import { useSelect } from '@wordpress/data';
@@ -30,7 +31,20 @@ const TEMPLATE = [
 				[
 					[ 'core/post-featured-image', { isLink: true } ],
 					[ 'core/post-title', { level: 4, isLink: true } ],
-					[ 'core/post-date' ],
+					[
+						'core/post-date',
+						{
+							// 連動先を指定しないと、ブロックを挿入した日時が固定で保存される。
+							metadata: {
+								bindings: {
+									datetime: {
+										source: 'core/post-data',
+										args: { field: 'date' },
+									},
+								},
+							},
+						},
+					],
 					[ 'core/post-excerpt', { excerptLength: 20 } ],
 				],
 			],
@@ -38,7 +52,7 @@ const TEMPLATE = [
 	],
 ];
 
-export default function Edit( { attributes, setAttributes } ) {
+export default function Edit( { attributes, setAttributes, context } ) {
 	const { numberOfPosts, postType, taxonomies, orderby, order } = attributes;
 
 	// Combined sort value used by the SelectControl: "orderby/order".
@@ -48,19 +62,17 @@ export default function Edit( { attributes, setAttributes } ) {
 		setAttributes( { orderby: newOrderby, order: newOrder } );
 	};
 
-	const [ relatedPosts, setRelatedPosts ] = useState( [] );
-	const [ isLoading, setIsLoading ] = useState( true );
+	// 関連元の投稿を決める。テンプレートや同期パターンの編集中は、関連元になる投稿が無い。
+	const { postId, postType: contextPostType } = context;
+	const currentPostType =
+		contextPostType && ! contextPostType.startsWith( 'wp_' )
+			? contextPostType
+			: 'post';
+	const hasSourcePost =
+		Number.isInteger( postId ) && contextPostType === currentPostType;
 
-	const postId = useSelect(
-		( select ) => select( 'core/editor' )?.getCurrentPostId?.() || 0,
-		[]
-	);
-
-	const currentPostType = useSelect(
-		( select ) =>
-			select( 'core/editor' )?.getCurrentPost?.()?.type || 'post',
-		[]
-	);
+	// null は取得中を表す。
+	const [ relatedPostIds, setRelatedPostIds ] = useState( null );
 
 	const postTypes = useSelect(
 		( select ) => select( 'core' ).getPostTypes( { per_page: -1 } ),
@@ -132,13 +144,11 @@ export default function Edit( { attributes, setAttributes } ) {
 
 	const taxonomiesKey = JSON.stringify( taxonomies );
 
+	// 関連元の投稿があるときは、公開ページと同じ条件の関連投稿を取得する。
 	useEffect( () => {
-		if ( ! postId ) {
-			setIsLoading( false );
+		if ( ! hasSourcePost ) {
 			return;
 		}
-
-		setIsLoading( true );
 
 		const params = new URLSearchParams( { per_page: numberOfPosts } );
 		if ( postType ) {
@@ -150,19 +160,94 @@ export default function Edit( { attributes, setAttributes } ) {
 		params.set( 'orderby', orderby );
 		params.set( 'order', order );
 
+		// 設定を続けて変えたとき、古い条件の応答で上書きされるのを防ぐ。
+		let isStale = false;
 		apiFetch( {
 			path: `/next-related-posts-query/v1/related/${ postId }?${ params.toString() }`,
 		} )
 			.then( ( posts ) => {
-				setRelatedPosts( posts );
-				setIsLoading( false );
+				if ( ! isStale ) {
+					setRelatedPostIds( posts.map( ( { id } ) => id ) );
+				}
 			} )
 			.catch( () => {
-				setRelatedPosts( [] );
-				setIsLoading( false );
+				if ( ! isStale ) {
+					setRelatedPostIds( [] );
+				}
 			} );
+
+		return () => {
+			isStale = true;
+		};
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [ postId, numberOfPosts, postType, taxonomiesKey, orderby, order ] );
+	}, [
+		hasSourcePost,
+		postId,
+		numberOfPosts,
+		postType,
+		taxonomiesKey,
+		orderby,
+		order,
+	] );
+
+	// 関連投稿を出せないときは、レイアウトを確認できるようサンプルの投稿を取得する。
+	const hasNoRelatedPosts = hasSourcePost && relatedPostIds?.length === 0;
+	const isSamplePreview = ! hasSourcePost || hasNoRelatedPosts;
+	const { samplePosts, isLoadingSamplePosts } = useSelect(
+		( select ) => {
+			if ( ! isSamplePreview ) {
+				return {};
+			}
+			const { getEntityRecords, hasFinishedResolution } =
+				select( 'core' );
+			const queryArgs = [
+				'postType',
+				targetPostType,
+				{
+					per_page: numberOfPosts,
+					orderby,
+					order: order.toLowerCase(),
+					status: 'publish',
+					exclude: hasSourcePost ? [ postId ] : [],
+				},
+			];
+			return {
+				samplePosts: getEntityRecords( ...queryArgs ),
+				isLoadingSamplePosts: ! hasFinishedResolution(
+					'getEntityRecords',
+					queryArgs
+				),
+			};
+		},
+		[
+			isSamplePreview,
+			hasSourcePost,
+			postId,
+			targetPostType,
+			numberOfPosts,
+			orderby,
+			order,
+		]
+	);
+
+	// プレビューする投稿を next/post-template へ渡す。
+	const templateContext = useMemo( () => {
+		const samplePostIds = isLoadingSamplePosts
+			? null
+			: ( samplePosts || [] ).map( ( { id } ) => id );
+		return {
+			'next/relatedPostIds': isSamplePreview
+				? samplePostIds
+				: relatedPostIds,
+			'next/relatedPostType': targetPostType,
+		};
+	}, [
+		isSamplePreview,
+		relatedPostIds,
+		samplePosts,
+		isLoadingSamplePosts,
+		targetPostType,
+	] );
 
 	const handleTaxonomyChange = ( slug, checked ) => {
 		if ( checked ) {
@@ -177,9 +262,7 @@ export default function Edit( { attributes, setAttributes } ) {
 	const blockProps = useBlockProps();
 
 	const innerBlocksProps = useInnerBlocksProps(
-		{
-			className: 'wp-block-next-related-posts-query__template',
-		},
+		{},
 		{
 			template: TEMPLATE,
 			templateLock: 'insert',
@@ -193,6 +276,20 @@ export default function Edit( { attributes, setAttributes } ) {
 				<PanelBody
 					title={ __( 'Query Settings', 'next-related-posts-query' ) }
 				>
+					{ isSamplePreview && (
+						<div style={ { marginBottom: '16px' } }>
+							<Notice status="info" isDismissible={ false }>
+								{ __(
+									'編集画面ではサンプルの投稿を表示しています。',
+									'next-related-posts-query'
+								) }
+								{ __(
+									'公開ページでは、表示中の記事の関連投稿が表示されます。',
+									'next-related-posts-query'
+								) }
+							</Notice>
+						</div>
+					) }
 					<SelectControl
 						label={ __( 'Post Type', 'next-related-posts-query' ) }
 						value={ postType }
@@ -301,39 +398,28 @@ export default function Edit( { attributes, setAttributes } ) {
 			</InspectorControls>
 
 			<div { ...blockProps }>
-				{ isLoading && (
+				{ hasNoRelatedPosts && (
 					<Placeholder
 						icon="admin-post"
 						label={ __(
 							'NExT Related Posts',
 							'next-related-posts-query'
 						) }
-					>
-						<Spinner />
-					</Placeholder>
-				) }
-				{ ! isLoading && relatedPosts.length === 0 && (
-					<Placeholder
-						icon="admin-post"
-						label={ __(
-							'NExT Related Posts',
-							'next-related-posts-query'
-						) }
-						instructions={ __(
-							'No related posts found. Related posts will appear when this post shares categories or taxonomies with other published posts.',
-							'next-related-posts-query'
-						) }
+						instructions={ [
+							__(
+								'No related posts found. Related posts will appear when this post shares categories or taxonomies with other published posts.',
+								'next-related-posts-query'
+							),
+							__(
+								'Sample posts are shown below so you can edit the layout.',
+								'next-related-posts-query'
+							),
+						].join( ' ' ) }
 					/>
 				) }
-				{ ! isLoading && relatedPosts.length > 0 && (
-					<p className="wp-block-next-related-posts-query__info">
-						{ __(
-							'NExT Related Posts — Edit the template below. On the frontend each related post will repeat this layout.',
-							'next-related-posts-query'
-						) }
-					</p>
-				) }
-				{ ! isLoading && <div { ...innerBlocksProps } /> }
+				<BlockContextProvider value={ templateContext }>
+					<div { ...innerBlocksProps } />
+				</BlockContextProvider>
 			</div>
 		</>
 	);
