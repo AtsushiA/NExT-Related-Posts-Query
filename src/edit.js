@@ -30,7 +30,20 @@ const TEMPLATE = [
 				[
 					[ 'core/post-featured-image', { isLink: true } ],
 					[ 'core/post-title', { level: 4, isLink: true } ],
-					[ 'core/post-date' ],
+					[
+						'core/post-date',
+						{
+							// 連動先を指定しないと、ブロックを挿入した日時が固定で保存される。
+							metadata: {
+								bindings: {
+									datetime: {
+										source: 'core/post-data',
+										args: { field: 'date' },
+									},
+								},
+							},
+						},
+					],
 					[ 'core/post-excerpt', { excerptLength: 20 } ],
 				],
 			],
