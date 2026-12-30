@@ -2,6 +2,7 @@
 
 namespace NextRelatedPostsQuery\Tests\Integration;
 
+use WP_Block;
 use WP_REST_Request;
 use WP_UnitTestCase;
 
@@ -95,5 +96,47 @@ class SecurityTest extends WP_UnitTestCase {
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'contributor' ) ) );
 
 		$this->assertContains( $related_id, $this->request_related_ids( $source_id ) );
+	}
+
+	/**
+	 * next/post-template を描画する.
+	 *
+	 * @param string $block_gap blockGap の値.
+	 * @return string
+	 */
+	private function render_post_template( $block_gap ) {
+		$post_id = self::factory()->post->create();
+		$block   = new WP_Block(
+			array(
+				'blockName'    => 'next/post-template',
+				'attrs'        => array(
+					'style' => array( 'spacing' => array( 'blockGap' => $block_gap ) ),
+				),
+				'innerBlocks'  => array(),
+				'innerHTML'    => '',
+				'innerContent' => array(),
+			),
+			array( 'next/relatedPostIds' => array( $post_id ) )
+		);
+		return $block->render();
+	}
+
+	public function test_block_gap_cannot_inject_css_declarations(): void {
+		$output = $this->render_post_template( '1px;position:fixed;background:url(//example.com/x.png)' );
+
+		$this->assertStringNotContainsString( 'position:fixed', $output );
+		$this->assertStringNotContainsString( 'url(', $output );
+		$this->assertStringNotContainsString( '--next-post-template--gap', $output );
+	}
+
+	public function test_block_gap_accepts_preset_and_length_values(): void {
+		$this->assertStringContainsString(
+			'--next-post-template--gap:var(--wp--preset--spacing--30);',
+			$this->render_post_template( 'var:preset|spacing|30' )
+		);
+		$this->assertStringContainsString(
+			'--next-post-template--gap:1.5rem;',
+			$this->render_post_template( '1.5rem' )
+		);
 	}
 }
