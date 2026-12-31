@@ -150,14 +150,19 @@ if ( ! function_exists( 'next_related_posts_query_rest_callback' ) ) {
 		$query_order      = 'ASC' === strtoupper( (string) $order_param ) ? 'ASC' : 'DESC';
 		$post             = get_post( $post_id );
 
-		if ( ! $post ) {
+		// Do not reveal anything about posts the user cannot read (e.g. other users' drafts).
+		if ( ! $post || ! current_user_can( 'read_post', $post_id ) ) {
 			return new WP_REST_Response( array(), 200 );
 		}
 
-		// Determine post type to query.
-		$query_post_type = ! empty( $post_type_param ) && post_type_exists( $post_type_param )
+		// Determine post type to query. Only viewable post types are allowed, as in core's Query Loop.
+		$query_post_type = ! empty( $post_type_param ) && is_post_type_viewable( $post_type_param )
 			? $post_type_param
 			: $post->post_type;
+
+		if ( ! is_post_type_viewable( $query_post_type ) ) {
+			return new WP_REST_Response( array(), 200 );
+		}
 
 		// Parse selected taxonomies.
 		$allowed_taxonomies = array();

@@ -40,16 +40,29 @@ if ( 'grid' === $layout_type ) {
 }
 
 // Add gap as a CSS custom property so it can be overridden by unitone's --unitone--gap.
-
-
 $block_gap = isset( $attributes['style']['spacing']['blockGap'] )
 	? sanitize_text_field( $attributes['style']['spacing']['blockGap'] )
 	: null;
 
 if ( null !== $block_gap && '' !== $block_gap ) {
 	// Convert preset reference format "var:preset|spacing|30" → "var(--wp--preset--spacing--30)".
-	$gap_value     = preg_replace( '/^var:preset\|([^|]+)\|(.+)$/', 'var(--wp--preset--$1--$2)', $block_gap );
-	$layout_style .= '--next-post-template--gap:' . esc_attr( $gap_value ) . ';';
+	$gap_value = preg_replace( '/^var:preset\|([^|]+)\|(.+)$/', 'var(--wp--preset--$1--$2)', $block_gap );
+
+	// Accept only lengths, percentages and var()/calc()/min()/max()/clamp() so that
+	// a crafted value cannot inject other declarations (; : { }) or url().
+	$is_safe_gap = is_string( $gap_value ) && 1 === preg_match( '/^[a-zA-Z0-9.%\s()+*\/,_-]+$/', $gap_value );
+	if ( $is_safe_gap && preg_match_all( '/([a-zA-Z_-]*)\(/', $gap_value, $functions ) ) {
+		foreach ( $functions[1] as $function_name ) {
+			if ( ! in_array( strtolower( $function_name ), array( 'var', 'calc', 'min', 'max', 'clamp' ), true ) ) {
+				$is_safe_gap = false;
+				break;
+			}
+		}
+	}
+
+	if ( $is_safe_gap ) {
+		$layout_style .= '--next-post-template--gap:' . esc_attr( $gap_value ) . ';';
+	}
 }
 
 $is_link = ! empty( $attributes['isLink'] );

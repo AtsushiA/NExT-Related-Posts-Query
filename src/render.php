@@ -38,9 +38,14 @@ if ( ! $current_post ) {
 }
 
 // Use the selected post type, or fall back to the current post's type.
-$query_post_type = ! empty( $post_type_attr ) && post_type_exists( $post_type_attr )
+// Only viewable post types are allowed, as in core's Query Loop.
+$query_post_type = ! empty( $post_type_attr ) && is_post_type_viewable( $post_type_attr )
 	? $post_type_attr
 	: $current_post->post_type;
+
+if ( ! is_post_type_viewable( $query_post_type ) ) {
+	return;
+}
 
 if ( ! function_exists( 'next_related_posts_query_build_tax_query' ) ) {
 	return;
