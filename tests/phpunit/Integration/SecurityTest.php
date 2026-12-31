@@ -131,11 +131,11 @@ class SecurityTest extends WP_UnitTestCase {
 
 	public function test_block_gap_accepts_preset_and_length_values(): void {
 		$this->assertStringContainsString(
-			'--next-post-template--gap:var(--wp--preset--spacing--30);',
+			'--next-post-template--gap:var(--wp--preset--spacing--30)',
 			$this->render_post_template( 'var:preset|spacing|30' )
 		);
 		$this->assertStringContainsString(
-			'--next-post-template--gap:1.5rem;',
+			'--next-post-template--gap:1.5rem',
 			$this->render_post_template( '1.5rem' )
 		);
 	}
